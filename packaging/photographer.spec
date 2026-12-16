@@ -1,0 +1,43 @@
+Name: photographer
+Version: 1.0.0
+Release: alt1
+Summary: Fast selection and annotation of screenshots on X11
+Summary(ru_RU.UTF-8): Снимки экрана и пометки на них в сеансе X11
+License: MIT
+Group: Graphics
+Url: https://github.com/dartvaiderlord-code/Photographer
+Source: %name-%version.tar.gz
+BuildRequires: gcc make pkg-config libgtk+3-devel libX11-devel libXcomposite-devel desktop-file-utils
+
+%description
+Photographer is a GTK 3 screenshot tool for X11. Capture the full desktop,
+a window, a rectangle or a freehand region with Shift+Super+S. The image
+is copied to the clipboard and can be annotated and saved as PNG.
+
+%description -l ru_RU.UTF-8
+Фотограф снимает весь экран, окно, прямоугольную или произвольную область
+по Shift+Win+S. Снимок сразу копируется в буфер обмена. В редакторе можно
+добавить пометки и сохранить PNG.
+
+%prep
+%setup
+
+%build
+%make_build CFLAGS="%optflags -std=c11 -Wall -Wextra -Wformat=2 -Wno-unused-parameter"
+
+%install
+%makeinstall_std
+
+%check
+make check
+
+%files
+%doc README.md LICENSE
+%_bindir/%name
+%_desktopdir/%name.desktop
+%_sysconfdir/xdg/autostart/%name.desktop
+%_iconsdir/hicolor/scalable/apps/%name.svg
+
+%changelog
+* Wed Dec 16 2026 Photographer contributors <355518793+dartvaiderlord-code@users.noreply.github.com> 1.0.0-alt1
+- Initial release for ALT p10.

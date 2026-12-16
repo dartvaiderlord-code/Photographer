@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Фотограф
+Name[en]=Photographer
+GenericName=Снимки экрана
+GenericName[en]=Screenshot tool
+Comment=Снимок области, окна или всего экрана
+Exec=photographer
+Icon=photographer
+Terminal=false
+StartupNotify=false
+Categories=Graphics;Photography;
+Keywords=скриншот;снимок;экран;screenshot;snip;
+Actions=Window;Fullscreen;Freehand;
+
+[Desktop Action Window]
+Name=Выбрать окно
+Exec=photographer --window
+
+[Desktop Action Fullscreen]
+Name=Весь экран
+Exec=photographer --fullscreen
+
+[Desktop Action Freehand]
+Name=Произвольная область
+Exec=photographer --freehand

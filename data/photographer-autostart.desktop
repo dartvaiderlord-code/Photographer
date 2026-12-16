@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Фотограф
+Comment=Вызов панели снимка экрана по Shift + Win + S
+Icon=photographer
+TryExec=photographer
+Exec=photographer --background
+Terminal=false
