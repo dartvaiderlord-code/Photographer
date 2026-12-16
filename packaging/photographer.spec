@@ -1,5 +1,5 @@
 Name: photographer
-Version: 1.1.0
+Version: 1.2.0
 Release: alt1
 Summary: Fast selection and annotation of screenshots on X11
 Summary(ru_RU.UTF-8): Снимки экрана и пометки на них в сеансе X11
@@ -44,6 +44,11 @@ make check
 %_iconsdir/hicolor/scalable/apps/%name.svg
 
 %changelog
+* Wed Dec 16 2026 Photographer contributors <355518793+dartvaiderlord-code@users.noreply.github.com> 1.2.0-alt1
+- Follow the system theme by default and add light and dark settings.
+- Replace the OCR text pane with an optional popup showing the copied text.
+- Compact the capture toolbar and place the settings gear before the close button.
+
 * Wed Dec 16 2026 Photographer contributors <355518793+dartvaiderlord-code@users.noreply.github.com> 1.1.0-alt1
 - Remember the selected capture mode across sessions.
 - Add circle annotations and offline Russian and English text recognition.

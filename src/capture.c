@@ -45,11 +45,11 @@ static void remember(Mode mode)
         g_printerr("Не удалось сохранить режим снимка в %s\n", file);
 }
 
-enum { BAR_WIDTH = 574, BAR_HEIGHT = 62 };
-static const int edges[] = {8, 151, 283, 392, 514, 566};
+enum { BAR_WIDTH = 556, BAR_HEIGHT = 54 };
+static const int edges[] = {6, 134, 252, 350, 458, 504, 550};
 static const char *names[] = {"Область", "Контур", "Окно", "Экран"};
 static const char *hints[] = {"Выделите область мышью", "Обведите область мышью",
-                              "Нажмите на нужное окно", "Щёлкните или нажмите Enter", "Отмена"};
+                              "Нажмите на нужное окно", "Щёлкните или нажмите Enter", "Настройки", "Отмена"};
 
 static void label(cairo_t *cr, const char *text, int x, int y, int size, gboolean bold)
 {
@@ -74,9 +74,9 @@ static void panel(cairo_t *cr, double x, double y, double w, double h, double r)
     rounded_box(cr, x, y+3, w, h, r);
     cairo_fill(cr);
     rounded_box(cr, x, y, w, h, r);
-    cairo_set_source_rgb(cr, .105, .118, .157);
+    theme_source(shot.popup, cr, "ph_surface");
     cairo_fill_preserve(cr);
-    cairo_set_source_rgba(cr, 1, 1, 1, .17);
+    theme_source(shot.popup, cr, "ph_border");
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
 }
@@ -86,30 +86,31 @@ static void draw_bar(cairo_t *cr)
     cairo_save(cr);
     cairo_translate(cr, shot.bar_x, shot.bar_y);
     cairo_scale(cr, shot.scale, shot.scale);
-    panel(cr, 0, 0, BAR_WIDTH, BAR_HEIGHT, 17);
+    panel(cr, 0, 0, BAR_WIDTH, BAR_HEIGHT, 15);
     for (int i = 0; i <= CANCEL; ++i) {
         double left = edges[i], width = edges[i+1] - left;
         gboolean active = i == (int)shot.mode;
         if (active || shot.hover == i) {
-            rounded_box(cr, left+1, 8, width-2, 46, 11);
-            if (active) cairo_set_source_rgb(cr, .70, .83, 1);
-            else cairo_set_source_rgb(cr, .22, .245, .30);
+            rounded_box(cr, left+1, 6, width-2, BAR_HEIGHT-12, 10);
+            if (active) theme_source(shot.popup, cr, "ph_action");
+            else theme_source(shot.popup, cr, "ph_hover");
             cairo_fill(cr);
         }
-        if (active) cairo_set_source_rgb(cr, .06, .13, .235);
-        else cairo_set_source_rgb(cr, .95, .96, 1);
+        if (active) theme_source(shot.popup, cr, "ph_on_action");
+        else theme_source(shot.popup, cr, "ph_text");
         cairo_save(cr);
-        cairo_translate(cr, left + (i == CANCEL ? 14 : 16), 19);
+        cairo_translate(cr, left + 13, 17);
+        cairo_scale(cr, 20./24, 20./24);
         draw_mode(cr, i);
         cairo_restore(cr);
-        if (i < CANCEL)
-            label(cr, names[i], (int)(left + width/2 + 15), 31, 15, TRUE);
+        if (i <= FULLSCREEN)
+            label(cr, names[i], (int)(left + width/2 + 13), BAR_HEIGHT/2, 14, TRUE);
     }
     int hint = shot.hover >= 0 ? shot.hover : (int)shot.mode;
     g_autofree char *message = g_strdup_printf("%s    ·    Пробел — скрыть панель    ·    Esc", hints[hint]);
-    panel(cr, 43, 73, BAR_WIDTH-86, 34, 12);
-    cairo_set_source_rgb(cr, .875, .905, .96);
-    label(cr, message, BAR_WIDTH/2, 90, 13, FALSE);
+    panel(cr, 38, 63, BAR_WIDTH-76, 30, 11);
+    theme_source(shot.popup, cr, "ph_subtle");
+    label(cr, message, BAR_WIDTH/2, 78, 12, FALSE);
     cairo_restore(cr);
 }
 
@@ -133,7 +134,7 @@ static void draw_size(cairo_t *cr, GdkRectangle area)
     cairo_translate(cr, x, y);
     cairo_scale(cr, s, s);
     panel(cr, 0, 0, 130, 32, 10);
-    cairo_set_source_rgb(cr, 1, 1, 1);
+    theme_source(shot.popup, cr, "ph_text");
     label(cr, text, 65, 16, 14, TRUE);
     cairo_restore(cr);
 }
@@ -287,10 +288,16 @@ static void select_window(void)
 
 static void choose_mode(Mode mode)
 {
-    if (mode != CANCEL) remember(mode);
+    if (mode == OPTIONS) {
+        show_settings();
+        return;
+    }
     if (mode == CANCEL) {
         capture_cancel();
-    } else if (mode == FULLSCREEN) {
+        return;
+    }
+    remember(mode);
+    if (mode == FULLSCREEN) {
         GdkPixbuf *result = g_object_ref(shot.screen);
         close_overlay();
         capture_finish(result);
@@ -348,7 +355,9 @@ static gboolean key(GtkWidget *widget, GdkEventKey *event, gpointer data)
     guint k = event->keyval;
     if (k == GDK_KEY_Escape) capture_cancel();
     else if (!shot.dragging) {
-        if (k >= GDK_KEY_1 && k <= GDK_KEY_4) choose_mode(k - GDK_KEY_1);
+        if ((event->state & GDK_CONTROL_MASK) &&
+            (k == GDK_KEY_comma || gdk_keyval_to_lower(k) == GDK_KEY_Cyrillic_be)) show_settings();
+        else if (k >= GDK_KEY_1 && k <= GDK_KEY_4) choose_mode(k - GDK_KEY_1);
         else if (k == GDK_KEY_Tab) choose_mode(shot.mode >= WINDOW ? RECTANGLE : shot.mode+1);
         else if (k == GDK_KEY_space) {
             shot.hidden = !shot.hidden;
@@ -397,7 +406,7 @@ void capture_start(Mode mode)
     double dpi = gdk_screen_get_resolution(gdk_screen_get_default());
     shot.scale = MIN(CLAMP(dpi/96., 1., 2.), (monitor.width-16.) / BAR_WIDTH);
     shot.bar_x = round(monitor.x + (monitor.width-BAR_WIDTH*shot.scale)/2);
-    shot.bar_y = monitor.y + round(24*shot.scale);
+    shot.bar_y = monitor.y + round(20*shot.scale);
 
     shot.popup = gtk_window_new(GTK_WINDOW_POPUP);
     GtkWindow *window = GTK_WINDOW(shot.popup);

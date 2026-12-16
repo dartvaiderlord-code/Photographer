@@ -42,6 +42,14 @@ wait_for() {
     return 1
 }
 overlay() { wait_for xdotool search --onlyvisible --name '^Photographer Capture$'; }
+settings_file="$XDG_CONFIG_HOME/photographer/settings.ini"
+settings() {
+    wait_for xdotool search --onlyvisible --name '^Настройки Фотографа$'
+    pref=$(xdotool search --onlyvisible --name '^Настройки Фотографа$' | head -1)
+    sleep .18
+}
+ocr_popup() { xdotool search --onlyvisible --name '^Photographer OCR$'; }
+no_ocr_popup() { ! ocr_popup >/dev/null; }
 editor() {
     wait_for xdotool search --onlyvisible --name '^Фотограф$'
     sleep .18
@@ -59,6 +67,27 @@ PY
 
 sleep .45
 kill -0 "$pid"
+# The gear is to the left of the close button. Changing the theme does
+# not take a screenshot or leave the active capture session.
+"$app" --rectangle
+overlay
+xdotool mousemove 715 47 click 1
+settings
+xdotool mousemove --window "$pref" 350 70 click 1
+wait_for grep -qx theme=dark "$settings_file"
+grep -qx show-popup=true "$settings_file"
+xdotool mousemove --window "$pref" 210 70 click 1
+wait_for grep -qx theme=light "$settings_file"
+xdotool mousemove --window "$pref" 82 70 click 1
+wait_for grep -qx theme=system "$settings_file"
+xdotool key Escape
+overlay
+xdotool mousemove 761 47 click 1
+sleep .2
+if xdotool search --onlyvisible --name '^Photographer (Capture|Preview)$|^Настройки Фотографа$|^Фотограф$'; then
+    exit 1
+fi
+echo "Capture settings, three themes and close button OK"
 old_focus=$(xdotool getwindowfocus)
 xdotool key Super_L+Shift_L+s
 overlay
@@ -245,26 +274,51 @@ copy_ready() {
 }
 move 514 28
 xdotool click 1
+sleep .55
+no_ocr_popup
+focus=$(xdotool getwindowfocus)
 wait_for copy_ready
+wait_for ocr_popup
+[[ $(xdotool getwindowfocus) == "$focus" ]]
 text | grep 'Лесное озеро'
-move 315 149
+move 230 188
 xdotool mousedown 1
-move 456 150
+move 428 188
 xdotool mouseup 1 click 3
 sleep .15
 xdotool key Down Return
 sleep .15
 [[ $(text) == "Лесное озеро" ]]
-move 310 184
+wait_for ocr_popup
+move 235 239
 xdotool click 1 key ctrl+c
 sleep .12
 [[ $(text) == Forest ]]
-# A substring can be copied from the text pane, including Cyrillic characters.
-move 80 310
-xdotool click 1 key ctrl+Home keydown Shift_L key Right Right Right keyup Shift_L key ctrl+c
+# Character selection still works without a text pane, including Cyrillic.
+xdotool key ctrl+Home keydown Shift_L key Right Right Right keyup Shift_L key ctrl+c
 sleep .12
 [[ $(text) == Мар ]]
-echo "OCR selection, context menu and Unicode clipboard OK"
+wait_for ocr_popup
+[[ $(ocr_popup | wc -l) == 1 ]]
+sleep 5.2
+no_ocr_popup
+[[ $(text) == Мар ]]
+echo "OCR selection, context menu, Unicode clipboard and popup timeout OK"
+
+# A disabled popup must not block copying or affect snapshot notifications.
+xdotool key ctrl+c
+wait_for ocr_popup
+xdotool key ctrl+comma
+settings
+no_ocr_popup
+xdotool mousemove --window "$pref" 390 132 click 1
+wait_for grep -qx show-popup=false "$settings_file"
+xdotool key Escape
+sleep .2
+xdotool key ctrl+a ctrl+c
+sleep .15
+text | grep 'Forest Lake'
+no_ocr_popup
 
 # Saving during OCR must include the circle but not the selection overlay.
 xdotool key ctrl+s
@@ -284,6 +338,19 @@ sleep .15
 read_png after_ocr 640 260
 cmp circle.png after_ocr.png
 
+"$app" --quit
+wait "$pid"
+"$app" --settings >>app.log 2>&1 &
+pid=$!
+settings
+xdotool key Escape
+sleep .2
+xdotool key Super_L+Shift_L+s
+overlay
+xdotool mousemove 160 240 mousedown 1 mousemove 310 370 mouseup 1
+wait_for xdotool search --onlyvisible --name '^Photographer Preview$'
+no_ocr_popup
+
 # Start OCR via the context menu on an unmarked screenshot and cancel mid-job.
 "$document" >>document.log 2>&1 &
 target=$!
@@ -299,8 +366,23 @@ id=$(xdotool search --onlyvisible --name '^Фотограф$' | head -1)
 move 430 184
 xdotool click 3 key Down Return
 wait_for copy_ready
+sleep .2
+no_ocr_popup
+move 621 29
+xdotool click 1
+settings
+xdotool mousemove --window "$pref" 390 132 click 1
+wait_for grep -qx show-popup=true "$settings_file"
+xdotool key Escape
+sleep .2
+move 720 28
+xdotool click 1
+wait_for ocr_popup
+text | grep 'Forest Lake'
 xdotool key Escape Escape
 sleep .2
+no_ocr_popup
+echo "OCR popup preference across restart and toolbar copy OK"
 "$app" --fullscreen
 editor
 xdotool key ctrl+t Escape ctrl+t Escape Escape
@@ -315,6 +397,7 @@ read_png blank 130 70
 xdotool key ctrl+t
 sleep .75
 xdotool key ctrl+c
+no_ocr_popup
 read_png still_blank 130 70
 cmp blank.png still_blank.png
 "$app" --quit

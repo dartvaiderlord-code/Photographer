@@ -17,6 +17,7 @@ static const char help[] =
     "  --window       Выбрать окно\n"
     "  --fullscreen   Снять экран целиком\n"
     "  --background   Ждать Shift + Super + S\n"
+    "  --settings     Настройки оформления и OCR\n"
     "  --quit         Завершить программу\n"
     "  --version      Показать версию\n";
 
@@ -87,9 +88,30 @@ void quick_capture(void)
     begin_capture(LAST_MODE, TRUE);
 }
 
+static void resume_capture(GtkWidget *dialog, gpointer data)
+{
+    if (editor) gtk_widget_hide(editor);
+    // Let Marco remove the dialog before capturing the desktop again.
+    capture_timer = g_timeout_add(160, start_after_hide, GINT_TO_POINTER(LAST_MODE));
+}
+
+void show_settings(void)
+{
+    gboolean resume = capture_active();
+    if (resume) capture_cancel();
+    if (pending) return;
+    preview_text_close();
+    GtkWidget *dialog = settings_open(editor ? GTK_WINDOW(editor) : NULL);
+    if (resume) {
+        pending = TRUE;
+        g_signal_connect(dialog, "destroy", G_CALLBACK(resume_capture), NULL);
+    }
+}
+
 static void startup(GApplication *application, gpointer data)
 {
     gtk_window_set_default_icon_name("photographer");
+    settings_init();
     g_application_hold(application);
     shortcut_ok = hotkey_register();
 }
@@ -101,6 +123,10 @@ static int command(GApplication *application, GApplicationCommandLine *line, gpo
     const char *option = argc == 1 ? "" : argv[1];
     if (g_str_equal(option, "--quit")) {
         g_application_quit(application);
+        return 0;
+    }
+    if (g_str_equal(option, "--settings")) {
+        show_settings();
         return 0;
     }
     if (!shortcut_ok) {
@@ -140,7 +166,7 @@ int main(int argc, char **argv)
 {
     setlocale(LC_ALL, "");
     const char *options[] = {"--rectangle", "--freehand", "--window", "--fullscreen",
-                             "--background", "--quit", NULL};
+                             "--background", "--settings", "--quit", NULL};
     if (argc == 2 && !strcmp(argv[1], "--version")) {
         g_print("photographer " VERSION "\n");
         return 0;

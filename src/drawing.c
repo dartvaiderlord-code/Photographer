@@ -1,4 +1,5 @@
 #include "photo.h"
+#include <math.h>
 
 void rounded_box(cairo_t *cr, double x, double y, double w, double h, double r)
 {
@@ -50,6 +51,9 @@ void draw_mode(cairo_t *cr, Mode mode)
         rounded_box(cr, 2, 4, 20, 13.5, 2);
         line(cr, 12, 18, 12, 21);
         line(cr, 8, 21, 16, 21);
+        break;
+    case OPTIONS:
+        draw_icon(cr, SETTINGS);
         break;
     case CANCEL:
         line(cr, 6, 6, 18, 18);
@@ -128,6 +132,22 @@ void draw_icon(cairo_t *cr, Icon icon)
         cairo_line_to(cr, 3, 21);
         cairo_line_to(cr, 21, 21);
         cairo_line_to(cr, 21, 16);
+        break;
+    case SETTINGS:
+        // A solid cog with eight flat-topped teeth and a transparent bore.
+        cairo_translate(cr, 12, 12);
+        cairo_new_sub_path(cr);
+        for (int i = 0; i < 8; ++i) {
+            cairo_line_to(cr, -2.35, -7.5);
+            cairo_line_to(cr, -1.7, -10.5);
+            cairo_line_to(cr, 1.7, -10.5);
+            cairo_line_to(cr, 2.35, -7.5);
+            cairo_rotate(cr, G_PI_4);
+        }
+        cairo_close_path(cr);
+        cairo_new_sub_path(cr);
+        cairo_arc_negative(cr, 0, 0, 3.8, 2 * G_PI, 0);
+        cairo_fill(cr);
         break;
     case NEW:
         line(cr, 4, 12, 20, 12);

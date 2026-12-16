@@ -11,7 +11,7 @@ Terminal=false
 StartupNotify=false
 Categories=Graphics;Photography;
 Keywords=скриншот;снимок;экран;screenshot;snip;
-Actions=Window;Fullscreen;Freehand;
+Actions=Window;Fullscreen;Freehand;Settings;
 
 [Desktop Action Window]
 Name=Выбрать окно
@@ -24,3 +24,7 @@ Exec=photographer --fullscreen
 [Desktop Action Freehand]
 Name=Произвольная область
 Exec=photographer --freehand
+
+[Desktop Action Settings]
+Name=Настройки
+Exec=photographer --settings

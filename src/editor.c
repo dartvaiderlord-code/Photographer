@@ -102,18 +102,18 @@ static gboolean preview(GtkWidget *widget, cairo_t *cr, Editor *e)
     double pw = e->width * e->zoom, ph = e->height * e->zoom;
     e->x = floor((w-pw)*.5);
     e->y = floor((h-ph)*.5);
-    cairo_set_source_rgb(cr, .066, .075, .103);
+    theme_source(widget, cr, "ph_canvas");
     cairo_paint(cr);
     cairo_translate(cr, e->x, e->y);
     cairo_rectangle(cr, -1, -1, pw+2, ph+2);
-    cairo_set_source_rgb(cr, .29, .315, .375);
+    theme_source(widget, cr, "ph_border");
     cairo_fill(cr);
     if (gdk_pixbuf_get_has_alpha(e->image)) {
         cairo_rectangle(cr, 0, 0, pw, ph);
         cairo_clip(cr);
-        cairo_set_source_rgb(cr, .16, .18, .22);
+        theme_source(widget, cr, "ph_tile");
         cairo_paint(cr);
-        cairo_set_source_rgb(cr, .205, .225, .265);
+        theme_source(widget, cr, "ph_tile_alt");
         for (int y = 0; y < ph; y += 12)
             for (int x = y % 24; x < pw; x += 24)
                 cairo_rectangle(cr, x, y, 12, 12);
@@ -202,6 +202,7 @@ static void copy_image(Editor *e)
 
 static void save_image(Editor *e)
 {
+    preview_text_close();
     GtkWidget *dialog = gtk_file_chooser_dialog_new("Сохранить снимок", GTK_WINDOW(e->window),
         GTK_FILE_CHOOSER_ACTION_SAVE, "Отмена", GTK_RESPONSE_CANCEL, "Сохранить",
         GTK_RESPONSE_ACCEPT, NULL);
@@ -278,6 +279,7 @@ static void action(Editor *e, Icon icon)
     else if (icon <= CIRCLE) select_tool(e, icon);
     else if (icon == COPY && e->reading) text_layer_copy(e->text);
     else if (icon == COPY) copy_image(e);
+    else if (icon == SETTINGS) show_settings();
     else if (icon == SAVE) save_image(e);
     else if (icon == NEW) request_capture(LAST_MODE);
     else if (icon == UNDO && !e->reading && e->applied) {
@@ -296,8 +298,10 @@ static gboolean shortcut(GtkWidget *widget, GdkEventKey *event, Editor *e)
         else gtk_widget_destroy(widget);
         return TRUE;
     }
+    if (e->reading && text_layer_key(e->text, event)) return TRUE;
     if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
     switch (gdk_keyval_to_lower(event->keyval)) {
+    case GDK_KEY_comma: case GDK_KEY_Cyrillic_be: action(e, SETTINGS); break;
     case GDK_KEY_t: case GDK_KEY_Cyrillic_ie: action(e, OCR); break;
     case GDK_KEY_a: case GDK_KEY_Cyrillic_ef:
         if (!e->reading) return FALSE;
@@ -355,35 +359,6 @@ static void button(Editor *e, GtkWidget *bar, Icon icon, const char *name, const
     pack(bar, b);
 }
 
-static void set_style(void)
-{
-    static GtkCssProvider *css;
-    if (css) return;
-    css = gtk_css_provider_new();
-    gtk_css_provider_load_from_data(css,
-        "#photo { background: #1b1e28; color: #f0f3ff; }"
-        "#photo button { background: transparent; color: #e8edfa; border: 0;"
-        " border-radius: 9px; box-shadow: none; text-shadow: none; padding: 8px 10px;"
-        " min-width: 20px; min-height: 23px; font-size: 14px; font-weight: 600; }"
-        "#photo button:hover { background: #333949; }"
-        "#photo button:active { background: #444e63; }"
-        "#photo button.chosen { background: #384967; color: #c3dfff; }"
-        "#photo button:disabled { color: #6d7281; }"
-        "#photo button#save { background: #b2d3ff; color: #10213c; }"
-        "#photo button#save:hover { background: #cee3ff; }"
-        "#photo button#copy { background: #303645; }"
-        "#photo button#copy:hover { background: #41495c; }"
-        "#photo #ocr-text, #photo #ocr-text text { background: #232938; color: #eef4ff;"
-        " font-size: 15px; caret-color: #b2d3ff; }"
-        "#photo #ocr-text text selection { background: #365e98; color: white; }"
-        "#photo #footer { color: #bec7dc; font-size: 13px; padding: 2px 8px; }"
-        "#photo separator { background: #383d4b; margin: 7px 4px; min-width: 1px; }"
-        "#photo colorswatch { min-width: 19px; min-height: 19px; border-radius: 6px; }",
-        -1, NULL);
-    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
-        GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-}
-
 static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
 {
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -408,6 +383,7 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
     gtk_widget_set_sensitive(e->buttons[UNDO], FALSE);
     gtk_widget_set_sensitive(e->buttons[REDO], FALSE);
     gtk_box_pack_start(GTK_BOX(bar), gtk_label_new(NULL), TRUE, TRUE, 0);
+    button(e, bar, SETTINGS, NULL, "Настройки (Ctrl+,)");
     button(e, bar, COPY, compact ? NULL : "Копировать", "Копировать (Ctrl+C)");
     button(e, bar, SAVE, compact ? NULL : "Сохранить", "Сохранить PNG (Ctrl+S)");
     gtk_widget_set_name(e->buttons[COPY], "copy");
@@ -422,7 +398,6 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
 
 GtkWidget *editor_create(GdkPixbuf *image)
 {
-    set_style();
     Editor *e = g_new0(Editor, 1);
     e->image = g_object_ref(image);
     e->width = gdk_pixbuf_get_width(image);
@@ -446,7 +421,7 @@ GtkWidget *editor_create(GdkPixbuf *image)
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_name(box, "photo");
     gtk_container_add(GTK_CONTAINER(e->window), box);
-    toolbar(e, box, w < 910);
+    toolbar(e, box, w < 930);
 
     e->canvas = gtk_drawing_area_new();
     gtk_widget_set_size_request(e->canvas, 160, 140);
@@ -465,7 +440,7 @@ GtkWidget *editor_create(GdkPixbuf *image)
     pack(footer, gtk_label_new(dimensions));
     e->status = gtk_label_new("Скопировано в буфер");
     gtk_label_set_ellipsize(GTK_LABEL(e->status), PANGO_ELLIPSIZE_END);
-    e->text = text_layer_new(box, e->canvas, e->status, e->buttons[COPY]);
+    e->text = text_layer_new(e->canvas, e->status, e->buttons[COPY]);
     gtk_box_pack_end(GTK_BOX(footer), e->status, FALSE, FALSE, 0);
     pack(box, footer);
     return e->window;
