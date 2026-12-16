@@ -5,6 +5,8 @@ Summary: Fast selection and annotation of screenshots on X11
 Summary(ru_RU.UTF-8): Снимки экрана и пометки на них в сеансе X11
 License: MIT
 Group: Graphics
+Vendor: Photographer contributors
+Packager: Photographer contributors <355518793+dartvaiderlord-code@users.noreply.github.com>
 Url: https://github.com/dartvaiderlord-code/Photographer
 Source: %name-%version.tar.gz
 BuildRequires: gcc make pkg-config libgtk+3-devel libX11-devel libXcomposite-devel desktop-file-utils
