@@ -29,6 +29,7 @@ void draw_mode(cairo_t *cr, Mode mode)
     cairo_save(cr);
     style(cr);
     switch (mode) {
+    case LAST_MODE:
     case RECTANGLE:
         cairo_set_dash(cr, (double[]){2.4, 3.2}, 2, 0);
         rounded_box(cr, 2.5, 5, 19, 14, 2);
@@ -86,6 +87,19 @@ void draw_icon(cairo_t *cr, Icon icon)
         line(cr, 4, 20, 20, 4);
         line(cr, 9, 4, 20, 4);
         cairo_line_to(cr, 20, 15);
+        break;
+    case CIRCLE:
+        cairo_arc(cr, 12, 12, 9, 0, 2 * G_PI);
+        break;
+    case OCR:
+        for (int i = 0; i < 4; i++) {
+            line(cr, 3, 7, 3, 3);
+            cairo_line_to(cr, 7, 3);
+            cairo_translate(cr, 24, 0);
+            cairo_rotate(cr, G_PI_2);
+        }
+        line(cr, 8, 8, 16, 8);
+        line(cr, 12, 8, 12, 17);
         break;
     case REDO:
         cairo_translate(cr, 24, 0);

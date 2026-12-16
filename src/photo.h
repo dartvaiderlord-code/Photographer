@@ -2,16 +2,16 @@
 
 #include <gtk/gtk.h>
 
-#define VERSION "1.0.0"
+#define VERSION "1.1.0"
 
-typedef enum { RECTANGLE, FREEHAND, WINDOW, FULLSCREEN, CANCEL } Mode;
+typedef enum { LAST_MODE = -1, RECTANGLE, FREEHAND, WINDOW, FULLSCREEN, CANCEL } Mode;
 typedef struct { double x, y; } Point;
 typedef struct {
     unsigned long frame, client;
     GdkRectangle bounds;
     int inset_x, inset_y;
 } Target;
-typedef enum { PEN, MARKER, ARROW, UNDO, REDO, COPY, SAVE, NEW } Icon;
+typedef enum { PEN, MARKER, ARROW, CIRCLE, OCR, UNDO, REDO, COPY, SAVE, NEW } Icon;
 
 void request_capture(Mode mode);
 void quick_capture(void);

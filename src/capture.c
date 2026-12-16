@@ -18,11 +18,38 @@ typedef struct {
 
 static Capture shot;
 
+static const char *mode_keys[] = {"rectangle", "freehand", "window", "fullscreen"};
+static Mode saved_mode = LAST_MODE;
+
+static Mode last_mode(void)
+{
+    if (saved_mode != LAST_MODE) return saved_mode;
+    g_autofree char *file = g_build_filename(g_get_user_config_dir(), "photographer", "mode", NULL);
+    g_autofree char *value = NULL;
+    saved_mode = RECTANGLE;
+    if (g_file_get_contents(file, &value, NULL, NULL)) {
+        g_strchomp(value);
+        for (Mode i = RECTANGLE; i <= FULLSCREEN; ++i)
+            if (g_str_equal(value, mode_keys[i])) saved_mode = i;
+    }
+    return saved_mode;
+}
+
+static void remember(Mode mode)
+{
+    if (mode == last_mode()) return;
+    saved_mode = mode;
+    g_autofree char *dir = g_build_filename(g_get_user_config_dir(), "photographer", NULL);
+    g_autofree char *file = g_build_filename(dir, "mode", NULL);
+    if (g_mkdir_with_parents(dir, 0700) || !g_file_set_contents(file, mode_keys[mode], -1, NULL))
+        g_printerr("Не удалось сохранить режим снимка в %s\n", file);
+}
+
 enum { BAR_WIDTH = 574, BAR_HEIGHT = 62 };
 static const int edges[] = {8, 151, 283, 392, 514, 566};
 static const char *names[] = {"Область", "Контур", "Окно", "Экран"};
 static const char *hints[] = {"Выделите область мышью", "Обведите область мышью",
-                              "Нажмите на нужное окно", "Снять весь экран", "Отмена"};
+                              "Нажмите на нужное окно", "Щёлкните или нажмите Enter", "Отмена"};
 
 static void label(cairo_t *cr, const char *text, int x, int y, int size, gboolean bold)
 {
@@ -260,6 +287,7 @@ static void select_window(void)
 
 static void choose_mode(Mode mode)
 {
+    if (mode != CANCEL) remember(mode);
     if (mode == CANCEL) {
         capture_cancel();
     } else if (mode == FULLSCREEN) {
@@ -280,6 +308,7 @@ static gboolean pressed(GtkWidget *widget, GdkEventButton *event, gpointer data)
         update_pointer(event->x, event->y, TRUE);
         if (shot.hover >= 0) choose_mode(shot.hover);
         else if (shot.mode == WINDOW) select_window();
+        else if (shot.mode == FULLSCREEN) choose_mode(FULLSCREEN);
         else {
             shot.dragging = TRUE;
             shot.origin = shot.pointer;
@@ -320,11 +349,14 @@ static gboolean key(GtkWidget *widget, GdkEventKey *event, gpointer data)
     if (k == GDK_KEY_Escape) capture_cancel();
     else if (!shot.dragging) {
         if (k >= GDK_KEY_1 && k <= GDK_KEY_4) choose_mode(k - GDK_KEY_1);
-        else if (k == GDK_KEY_Tab) choose_mode((shot.mode+1) % 3);
+        else if (k == GDK_KEY_Tab) choose_mode(shot.mode >= WINDOW ? RECTANGLE : shot.mode+1);
         else if (k == GDK_KEY_space) {
             shot.hidden = !shot.hidden;
             update_pointer(shot.pointer.x, shot.pointer.y, TRUE);
-        } else if (k == GDK_KEY_Return && shot.mode == WINDOW) select_window();
+        } else if (k == GDK_KEY_Return || k == GDK_KEY_KP_Enter) {
+            if (shot.mode == WINDOW) select_window();
+            if (shot.mode == FULLSCREEN) choose_mode(FULLSCREEN);
+        }
     }
     return TRUE;
 }
@@ -347,12 +379,14 @@ void capture_start(Mode mode)
         capture_finish(NULL);
         return;
     }
+    // Only the explicit --fullscreen command bypasses the mode picker.
+    if (mode != LAST_MODE) remember(mode);
     if (mode == FULLSCREEN) {
         capture_finish(g_steal_pointer(&shot.screen));
         return;
     }
 
-    shot.mode = mode;
+    shot.mode = mode == LAST_MODE ? last_mode() : mode;
     shot.path = g_array_new(FALSE, FALSE, sizeof(Point));
     shot.background = gdk_cairo_surface_create_from_pixbuf(shot.screen, 1, NULL);
     shot.seat = gdk_display_get_default_seat(display);

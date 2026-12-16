@@ -1,4 +1,5 @@
 #include "photo.h"
+#include "text-layer.h"
 #include <math.h>
 
 typedef struct {
@@ -15,7 +16,9 @@ typedef struct {
     guint applied;
     Stroke *drawing;
     Icon tool;
-    GdkRGBA colors[3];
+    GdkRGBA colors[CIRCLE+1];
+    TextLayer *text;
+    gboolean reading;
     int width, height;
     double zoom, x, y;
 } Editor;
@@ -30,6 +33,7 @@ static void stroke_free(gpointer data)
 static void editor_free(gpointer data)
 {
     Editor *e = data;
+    text_layer_free(e->text);
     g_object_unref(e->image);
     cairo_surface_destroy(e->surface);
     g_ptr_array_unref(e->strokes);
@@ -48,7 +52,9 @@ static void stroke_draw(cairo_t *cr, Stroke *stroke)
     cairo_set_line_width(cr, marker ? 20 : 4);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    if (stroke->tool == ARROW) {
+    if (stroke->tool == CIRCLE) {
+        cairo_arc(cr, a.x, a.y, hypot(b.x-a.x, b.y-a.y), 0, 2*G_PI);
+    } else if (stroke->tool == ARROW) {
         double angle = atan2(b.y-a.y, b.x-a.x);
         double length = MIN(18., hypot(b.y-a.y, b.x-a.x)*.45);
         cairo_move_to(cr, a.x, a.y);
@@ -64,13 +70,14 @@ static void stroke_draw(cairo_t *cr, Stroke *stroke)
     cairo_stroke(cr);
 }
 
-static void render(Editor *e, cairo_t *cr)
+static void render(Editor *e, cairo_t *cr, gboolean annotations)
 {
     cairo_rectangle(cr, 0, 0, e->width, e->height);
     cairo_clip(cr);
     cairo_set_source_surface(cr, e->surface, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
     cairo_paint(cr);
+    if (!annotations) return;
     for (guint i = 0; i < e->applied; i++)
         stroke_draw(cr, g_ptr_array_index(e->strokes, i));
 }
@@ -80,7 +87,7 @@ static GdkPixbuf *export_image(Editor *e)
     if (!e->applied) return g_object_ref(e->image);
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, e->width, e->height);
     cairo_t *cr = cairo_create(surface);
-    render(e, cr);
+    render(e, cr, TRUE);
     cairo_destroy(cr);
     GdkPixbuf *image = gdk_pixbuf_get_from_surface(surface, 0, 0, e->width, e->height);
     cairo_surface_destroy(surface);
@@ -113,7 +120,8 @@ static gboolean preview(GtkWidget *widget, cairo_t *cr, Editor *e)
         cairo_fill(cr);
     }
     cairo_scale(cr, e->zoom, e->zoom);
-    render(e, cr);
+    render(e, cr, !e->reading);
+    if (e->reading) text_layer_draw(e->text, cr, e->zoom);
     return TRUE;
 }
 
@@ -125,18 +133,34 @@ static void update_history(Editor *e)
     gtk_widget_queue_draw(e->canvas);
 }
 
+static Point image_point(Editor *e, double x, double y)
+{
+    return (Point){(x-e->x)/e->zoom, (y-e->y)/e->zoom};
+}
+
 static void add_point(Editor *e, double x, double y)
 {
-    Point p = {(x-e->x)/e->zoom, (y-e->y)/e->zoom};
+    Point p = image_point(e, x, y);
+    if ((e->tool == CIRCLE || e->tool == ARROW) && e->drawing->points->len >= 2)
+        g_array_set_size(e->drawing->points, 1);
     g_array_append_val(e->drawing->points, p);
     gtk_widget_queue_draw(e->canvas);
 }
 
 static gboolean begin_stroke(GtkWidget *widget, GdkEventButton *event, Editor *e)
 {
+    if (e->zoom <= 0) return FALSE;
+    if (event->button == 3 && !e->drawing) {
+        text_layer_menu(e->text, image_point(e, event->x, event->y), event, e->buttons[OCR]);
+        return TRUE;
+    }
     if (event->button != 1 || e->drawing || event->x < e->x || event->y < e->y ||
         event->x >= e->x + e->zoom * e->width || event->y >= e->y + e->zoom * e->height)
         return FALSE;
+    if (e->reading) {
+        text_layer_press(e->text, image_point(e, event->x, event->y));
+        return TRUE;
+    }
     g_ptr_array_set_size(e->strokes, e->applied);
     e->drawing = g_new0(Stroke, 1);
     e->drawing->tool = e->tool;
@@ -151,12 +175,17 @@ static gboolean begin_stroke(GtkWidget *widget, GdkEventButton *event, Editor *e
 
 static gboolean move_stroke(GtkWidget *widget, GdkEventMotion *event, Editor *e)
 {
+    if (e->reading) text_layer_drag(e->text, image_point(e, event->x, event->y));
     if (e->drawing) add_point(e, event->x, event->y);
     return TRUE;
 }
 
 static gboolean end_stroke(GtkWidget *widget, GdkEventButton *event, Editor *e)
 {
+    if (e->reading && event->button == 1) {
+        text_layer_drag(e->text, image_point(e, event->x, event->y));
+        text_layer_release(e->text);
+    }
     if (e->drawing && event->button == 1) {
         add_point(e, event->x, event->y);
         e->drawing = NULL;
@@ -215,13 +244,26 @@ static void save_image(Editor *e)
 
 static void select_tool(Editor *e, Icon tool)
 {
-    for (Icon i = PEN; i <= ARROW; ++i) {
+    for (Icon i = PEN; i <= OCR; ++i) {
         GtkStyleContext *context = gtk_widget_get_style_context(e->buttons[i]);
         if (i == tool) gtk_style_context_add_class(context, "chosen");
         else gtk_style_context_remove_class(context, "chosen");
     }
-    e->tool = tool;
-    gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(e->color), &e->colors[tool]);
+    if (tool != OCR) {
+        e->tool = tool;
+        gtk_color_chooser_set_rgba(GTK_COLOR_CHOOSER(e->color), &e->colors[tool]);
+    }
+    if (e->reading == (tool == OCR)) return;
+    e->reading = tool == OCR;
+    gtk_widget_set_sensitive(e->color, !e->reading);
+    gtk_widget_set_sensitive(e->buttons[UNDO], !e->reading && e->applied > 0);
+    gtk_widget_set_sensitive(e->buttons[REDO], !e->reading && e->applied < e->strokes->len);
+    if (e->reading) text_layer_show(e->text, e->image);
+    else text_layer_hide(e->text);
+    GdkCursor *cursor = e->reading ? gdk_cursor_new_from_name(gdk_display_get_default(), "text") : NULL;
+    gdk_window_set_cursor(gtk_widget_get_window(e->canvas), cursor);
+    g_clear_object(&cursor);
+    gtk_widget_queue_draw(e->canvas);
 }
 
 static void color_changed(GtkColorButton *color, Editor *e)
@@ -232,14 +274,16 @@ static void color_changed(GtkColorButton *color, Editor *e)
 static void action(Editor *e, Icon icon)
 {
     if (e->drawing) return;
-    if (icon <= ARROW) select_tool(e, icon);
+    if (icon == OCR) select_tool(e, e->reading ? e->tool : OCR);
+    else if (icon <= CIRCLE) select_tool(e, icon);
+    else if (icon == COPY && e->reading) text_layer_copy(e->text);
     else if (icon == COPY) copy_image(e);
     else if (icon == SAVE) save_image(e);
-    else if (icon == NEW) request_capture(RECTANGLE);
-    else if (icon == UNDO && e->applied) {
+    else if (icon == NEW) request_capture(LAST_MODE);
+    else if (icon == UNDO && !e->reading && e->applied) {
         e->applied--;
         update_history(e);
-    } else if (icon == REDO && e->applied < e->strokes->len) {
+    } else if (icon == REDO && !e->reading && e->applied < e->strokes->len) {
         e->applied++;
         update_history(e);
     }
@@ -248,11 +292,17 @@ static void action(Editor *e, Icon icon)
 static gboolean shortcut(GtkWidget *widget, GdkEventKey *event, Editor *e)
 {
     if (event->keyval == GDK_KEY_Escape) {
-        gtk_widget_destroy(widget);
+        if (e->reading) action(e, OCR);
+        else gtk_widget_destroy(widget);
         return TRUE;
     }
     if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
     switch (gdk_keyval_to_lower(event->keyval)) {
+    case GDK_KEY_t: case GDK_KEY_Cyrillic_ie: action(e, OCR); break;
+    case GDK_KEY_a: case GDK_KEY_Cyrillic_ef:
+        if (!e->reading) return FALSE;
+        text_layer_select_all(e->text);
+        break;
     case GDK_KEY_c: case GDK_KEY_Cyrillic_es: action(e, COPY); break;
     case GDK_KEY_s: case GDK_KEY_Cyrillic_yeru: action(e, SAVE); break;
     case GDK_KEY_n: case GDK_KEY_Cyrillic_te: action(e, NEW); break;
@@ -323,6 +373,9 @@ static void set_style(void)
         "#photo button#save:hover { background: #cee3ff; }"
         "#photo button#copy { background: #303645; }"
         "#photo button#copy:hover { background: #41495c; }"
+        "#photo #ocr-text, #photo #ocr-text text { background: #232938; color: #eef4ff;"
+        " font-size: 15px; caret-color: #b2d3ff; }"
+        "#photo #ocr-text text selection { background: #365e98; color: white; }"
         "#photo #footer { color: #bec7dc; font-size: 13px; padding: 2px 8px; }"
         "#photo separator { background: #383d4b; margin: 7px 4px; min-width: 1px; }"
         "#photo colorswatch { min-width: 19px; min-height: 19px; border-radius: 6px; }",
@@ -340,6 +393,7 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
     button(e, bar, PEN, NULL, "Перо");
     button(e, bar, MARKER, NULL, "Маркер");
     button(e, bar, ARROW, NULL, "Стрелка");
+    button(e, bar, CIRCLE, NULL, "Круг · тяните от центра к краю");
     e->color = gtk_color_button_new();
     gtk_widget_set_tooltip_text(e->color, "Цвет инструмента");
     gtk_color_chooser_set_use_alpha(GTK_COLOR_CHOOSER(e->color), FALSE);
@@ -349,6 +403,8 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
     pack(bar, gtk_separator_new(GTK_ORIENTATION_VERTICAL));
     button(e, bar, UNDO, NULL, "Отменить (Ctrl+Z)");
     button(e, bar, REDO, NULL, "Повторить (Ctrl+Y)");
+    pack(bar, gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+    button(e, bar, OCR, "OCR", "Распознать текст (Ctrl+T)");
     gtk_widget_set_sensitive(e->buttons[UNDO], FALSE);
     gtk_widget_set_sensitive(e->buttons[REDO], FALSE);
     gtk_box_pack_start(GTK_BOX(bar), gtk_label_new(NULL), TRUE, TRUE, 0);
@@ -360,6 +416,7 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
     gdk_rgba_parse(&e->colors[PEN], "#ff5169");
     gdk_rgba_parse(&e->colors[MARKER], "#ffdf36");
     gdk_rgba_parse(&e->colors[ARROW], "#ff5169");
+    gdk_rgba_parse(&e->colors[CIRCLE], "#ff5169");
     select_tool(e, PEN);
 }
 
@@ -382,14 +439,14 @@ GtkWidget *editor_create(GdkPixbuf *image)
     gdk_device_get_position(pointer, NULL, &x, &y);
     GdkRectangle area;
     gdk_monitor_get_workarea(gdk_display_get_monitor_at_point(display, x, y), &area);
-    int w = MIN(CLAMP(e->width+48, 810, 1180), area.width-44);
+    int w = MIN(CLAMP(e->width+48, 934, 1180), area.width-44);
     int h = MIN(CLAMP(e->height+148, 410, 820), area.height-90);
     gtk_window_set_default_size(GTK_WINDOW(e->window), w, h);
     gtk_window_set_position(GTK_WINDOW(e->window), GTK_WIN_POS_CENTER);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_name(box, "photo");
     gtk_container_add(GTK_CONTAINER(e->window), box);
-    toolbar(e, box, w < 780);
+    toolbar(e, box, w < 910);
 
     e->canvas = gtk_drawing_area_new();
     gtk_widget_set_size_request(e->canvas, 160, 140);
@@ -407,6 +464,8 @@ GtkWidget *editor_create(GdkPixbuf *image)
     g_autofree char *dimensions = g_strdup_printf("%d × %d  ·  PNG", e->width, e->height);
     pack(footer, gtk_label_new(dimensions));
     e->status = gtk_label_new("Скопировано в буфер");
+    gtk_label_set_ellipsize(GTK_LABEL(e->status), PANGO_ELLIPSIZE_END);
+    e->text = text_layer_new(box, e->canvas, e->status, e->buttons[COPY]);
     gtk_box_pack_end(GTK_BOX(footer), e->status, FALSE, FALSE, 0);
     pack(box, footer);
     return e->window;

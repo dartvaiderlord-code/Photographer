@@ -11,7 +11,8 @@ static guint capture_timer;
 static const char help[] =
     "Фотограф " VERSION " — снимки экрана в X11\n"
     "photographer [параметр]\n"
-    "  --rectangle    Выделить прямоугольник (по умолчанию)\n"
+    "  Без параметров откроется последний выбранный режим.\n"
+    "  --rectangle    Выделить прямоугольник\n"
     "  --freehand     Обвести произвольную область\n"
     "  --window       Выбрать окно\n"
     "  --fullscreen   Снять экран целиком\n"
@@ -83,7 +84,7 @@ void request_capture(Mode mode)
 
 void quick_capture(void)
 {
-    begin_capture(RECTANGLE, TRUE);
+    begin_capture(LAST_MODE, TRUE);
 }
 
 static void startup(GApplication *application, gpointer data)
@@ -97,7 +98,7 @@ static int command(GApplication *application, GApplicationCommandLine *line, gpo
 {
     int argc;
     g_auto(GStrv) argv = g_application_command_line_get_arguments(line, &argc);
-    const char *option = argc == 1 ? "--rectangle" : argv[1];
+    const char *option = argc == 1 ? "" : argv[1];
     if (g_str_equal(option, "--quit")) {
         g_application_quit(application);
         return 0;
@@ -116,7 +117,8 @@ static int command(GApplication *application, GApplicationCommandLine *line, gpo
         }
     }
     if (!g_str_equal(option, "--background")) {
-        Mode mode = RECTANGLE;
+        Mode mode = LAST_MODE;
+        if (g_str_equal(option, "--rectangle")) mode = RECTANGLE;
         if (g_str_equal(option, "--fullscreen")) mode = FULLSCREEN;
         if (g_str_equal(option, "--window")) mode = WINDOW;
         if (g_str_equal(option, "--freehand")) mode = FREEHAND;

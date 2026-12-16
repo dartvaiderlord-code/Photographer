@@ -1,4 +1,5 @@
 #include "photo.h"
+#include "ocr.h"
 
 static void test_bounds(void)
 {
@@ -54,11 +55,34 @@ static void test_freehand(void)
     g_assert_null(selection_crop(image, bounds, path));
 }
 
+static void test_ocr(void)
+{
+    OcrResult *result = ocr_parse(
+        "4\t1\t1\t1\t1\t0\t10\t20\t30\t40\t-1\t\n"
+        "5\t1\t1\t1\t1\t1\t10\t20\t31\t40\t96\tОзеро\n"
+        "5\t1\t1\t1\t1\t2\t42\t24\t24\t40\t97\t123\n"
+        "5\t1\t2\t1\t1\t1\t10\t80\t30\t40\t92\tLake\n"
+        "5\tinvalid\n"
+        "5\t1\t1\t1\t1\t1\t-1\t20\t31\t40\t96\tinvalid\n", 2);
+    g_assert_cmpstr(result->text, ==, "Озеро 123\nLake");
+    g_assert_cmpuint(result->words->len, ==, 3);
+    OcrWord first = g_array_index(result->words, OcrWord, 0);
+    g_assert_cmpint(first.end, ==, 5);
+    g_assert_cmpint(first.bounds.x, ==, 5);
+    g_assert_cmpint(first.bounds.width, ==, 16);
+    g_assert_cmpint(g_array_index(result->words, OcrWord, 2).start, ==, 10);
+    ocr_result_free(result);
+    result = ocr_parse("", 1);
+    g_assert_cmpuint(result->words->len, ==, 0);
+    ocr_result_free(result);
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/image/bounds", test_bounds);
     g_test_add_func("/image/rectangle", test_rectangle);
     g_test_add_func("/image/freehand", test_freehand);
+    g_test_add_func("/ocr/unicode-and-bounds", test_ocr);
     return g_test_run();
 }

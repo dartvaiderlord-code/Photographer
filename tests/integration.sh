@@ -17,6 +17,7 @@ if [[ $# == 0 ]]; then
     exit 0
 fi
 [[ "$1" == --inside ]]
+document="$PWD/build/document"
 cd "$HOME"
 marco "$2" >wm.log 2>&1 &
 wm=$!
@@ -165,5 +166,159 @@ done
 cmp quick1.png quick2.png
 "$app" --quit
 wait "$pid"
+# Restore the capture choice even across a daemon restart. Full screen must
+# leave the toolbar usable until the user confirms the capture.
+mode_file="$XDG_CONFIG_HOME/photographer/mode"
+[[ $(cat "$mode_file") == fullscreen ]]
+"$app" >>app.log 2>&1 &
+pid=$!
+overlay
+xdotool key Return
+editor
+read_png restored 1024 700
+xdotool key ctrl+n
+overlay
+xdotool key 2 Escape
+editor
+[[ $(cat "$mode_file") == freehand ]]
+"$app" --quit
+wait "$pid"
+"$app" --background >>app.log 2>&1 &
+pid=$!
+sleep .4
+xdotool key Super_L+Shift_L+s
+overlay
+xdotool mousemove 150 220 mousedown 1 sleep .08 mousemove 450 220 sleep .08 \
+        mousemove 150 420 sleep .08 mouseup 1
+wait_for xdotool search --onlyvisible --name '^Photographer Preview$'
+read_png restored_contour 300 200
+python3 - <<'PY'
+from PIL import Image
+assert Image.open("restored_contour.png").convert("RGBA").getpixel((290, 190))[3] == 0
+PY
+
+"$document" >document.log 2>&1 &
+target=$!
+wait_for xdotool search --onlyvisible --name '^Test Document$'
+sleep .35
+"$app" --rectangle
+overlay
+xdotool mousemove 140 180 mousedown 1 mousemove 780 440 mouseup 1
+kill "$target"
+wait "$target" 2>/dev/null || true
+editor
+[[ $(cat "$mode_file") == rectangle ]]
+read_png document 640 260
+id=$(xdotool search --onlyvisible --name '^Фотограф$' | head -1)
+move() { xdotool mousemove --window "$id" "$1" "$2"; }
+move 279 30
+xdotool click 1
+move 450 210
+xdotool mousedown 1
+move 500 210
+xdotool mouseup 1 key ctrl+c
+sleep .15
+read_png circle 640 260
+python3 - <<'PY'
+from PIL import Image, ImageChops
+before, after = [Image.open(path + ".png").convert("RGB") for path in ("document", "circle")]
+bounds = ImageChops.difference(before, after).getbbox()
+assert bounds
+x, y, r, b = bounds
+assert 102 <= r-x <= 106 and abs((b-y)-(r-x)) <= 1, bounds
+center = ((x+r)//2, (y+b)//2)
+assert before.getpixel(center) == after.getpixel(center)
+PY
+xdotool key ctrl+z ctrl+c
+sleep .12
+read_png no_circle 640 260
+cmp document.png no_circle.png
+xdotool key ctrl+y ctrl+c
+sleep .12
+read_png circle_redone 640 260
+cmp circle.png circle_redone.png
+
+text() { timeout 2 xclip -selection clipboard -target UTF8_STRING -o; }
+copy_ready() {
+    xdotool key ctrl+a ctrl+c
+    text | grep -q 'Forest Lake'
+}
+move 514 28
+xdotool click 1
+wait_for copy_ready
+text | grep 'Лесное озеро'
+move 315 149
+xdotool mousedown 1
+move 456 150
+xdotool mouseup 1 click 3
+sleep .15
+xdotool key Down Return
+sleep .15
+[[ $(text) == "Лесное озеро" ]]
+move 310 184
+xdotool click 1 key ctrl+c
+sleep .12
+[[ $(text) == Forest ]]
+# A substring can be copied from the text pane, including Cyrillic characters.
+move 80 310
+xdotool click 1 key ctrl+Home keydown Shift_L key Right Right Right keyup Shift_L key ctrl+c
+sleep .12
+[[ $(text) == Мар ]]
+echo "OCR selection, context menu and Unicode clipboard OK"
+
+# Saving during OCR must include the circle but not the selection overlay.
+xdotool key ctrl+s
+wait_for xdotool search --onlyvisible --name 'Сохранить снимок'
+sleep .35
+xdotool key Return
+wait_for bash -c '[[ $(compgen -G "Снимок*.png" | wc -l) == 2 ]]'
+sleep .15
+python3 - <<'PY'
+from glob import glob
+from PIL import Image
+assert Image.open(sorted(glob("Снимок*.png"))[-1]).convert("RGBA").tobytes() == \
+       Image.open("circle.png").convert("RGBA").tobytes()
+PY
+xdotool key Escape ctrl+c
+sleep .15
+read_png after_ocr 640 260
+cmp circle.png after_ocr.png
+
+# Start OCR via the context menu on an unmarked screenshot and cancel mid-job.
+"$document" >>document.log 2>&1 &
+target=$!
+wait_for xdotool search --onlyvisible --name '^Test Document$'
+sleep .35
+"$app" --rectangle
+overlay
+xdotool mousemove 140 180 mousedown 1 mousemove 780 440 mouseup 1
+kill "$target"
+wait "$target" 2>/dev/null || true
+editor
+id=$(xdotool search --onlyvisible --name '^Фотограф$' | head -1)
+move 430 184
+xdotool click 3 key Down Return
+wait_for copy_ready
+xdotool key Escape Escape
+sleep .2
+"$app" --fullscreen
+editor
+xdotool key ctrl+t Escape ctrl+t Escape Escape
+sleep .35
+kill -0 "$pid"
+# With no words, Ctrl+C must leave the image on the clipboard.
+"$app" --rectangle
+overlay
+xdotool mousemove 70 550 mousedown 1 mousemove 200 620 mouseup 1
+editor
+read_png blank 130 70
+xdotool key ctrl+t
+sleep .75
+xdotool key ctrl+c
+read_png still_blank 130 70
+cmp blank.png still_blank.png
+"$app" --quit
+wait "$pid"
+
 if grep -E 'CRITICAL|WARNING|ERROR' app.log; then exit 1; fi
 echo "OK"

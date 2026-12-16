@@ -6,7 +6,7 @@ CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wno-unused-parameter
 LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm
 PREFIX ?= /usr
 SYSCONFDIR ?= /etc
-SOURCES = src/main.c src/x11.c src/capture.c src/image.c src/editor.c src/drawing.c src/preview.c
+SOURCES = src/main.c src/x11.c src/capture.c src/image.c src/editor.c src/drawing.c src/preview.c src/ocr.c src/text-layer.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 .PHONY: all clean check integration install
@@ -23,7 +23,10 @@ build/%.o: src/%.c | build
 build/photographer: $(OBJECTS)
 	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-build/test-image: tests/test-image.c build/image.o | build
+build/test-image: tests/test-image.c build/image.o build/ocr.o | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+build/document: tests/document.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 check: build/photographer build/test-image
@@ -31,7 +34,7 @@ check: build/photographer build/test-image
 	desktop-file-validate data/*.desktop
 	build/photographer --version
 
-integration: all
+integration: all build/document
 	tests/integration.sh
 
 install: all
