@@ -1,4 +1,5 @@
 #include "photo.h"
+#include "shortcuts.h"
 #include <errno.h>
 
 typedef enum { SYSTEM, LIGHT, DARK } Theme;
@@ -66,7 +67,14 @@ static const char css[] =
     "#ph-ocr-popup button { padding: 4px 6px; }"
     "#ph-settings #section { font-size: 16px; font-weight: 600; }"
     "#ph-settings #explanation { color: @ph_subtle; font-size: 13px; }"
-    "#ph-settings button#done { padding: 6px 22px; }";
+    "#ph-settings button#done { padding: 6px 22px; }"
+    "#ph-settings #key-section { font-size: 15px; font-weight: bold; padding: 12px 0 4px; }"
+    "#ph-settings #key-status { color: @ph_subtle; font-size: 14px; }"
+    "#ph-settings #key-warning, #ph-settings button#key-failed {"
+    " background: mix(@ph_surface, #f34540, 0.18); color: @ph_text; border-radius: 6px; padding: 3px 8px; }"
+    "#ph-settings button#key-set, #ph-settings button#key-empty { padding: 5px 8px; }"
+    "#ph-settings button#key-empty { color: @ph_subtle; font-weight: normal; }"
+    "#ph-settings button#key-recording { background: @ph_action; color: @ph_on_action; padding: 5px 8px; }";
 
 void theme_source(GtkWidget *widget, cairo_t *cr, const char *name)
 {
@@ -109,6 +117,7 @@ void settings_init(void)
         gboolean value = g_key_file_get_boolean(file, "OCR", "show-popup", &error);
         if (!error) show_popup = value;
     }
+    shortcuts_init(file);
     provider = gtk_css_provider_new();
     apply_theme();
     gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
@@ -120,9 +129,10 @@ gboolean settings_show_ocr_popup(void)
     return show_popup;
 }
 
-static void save_settings(void)
+void settings_save(void)
 {
     g_autoptr(GKeyFile) file = g_key_file_new();
+    shortcuts_save(file);
     g_key_file_set_string(file, "Appearance", "theme", theme_keys[theme]);
     g_key_file_set_boolean(file, "OCR", "show-popup", show_popup);
     g_autofree char *path = settings_path();
@@ -140,14 +150,14 @@ static void theme_changed(GtkToggleButton *button, gpointer data)
     if (!gtk_toggle_button_get_active(button)) return;
     theme = GPOINTER_TO_INT(data);
     apply_theme();
-    save_settings();
+    settings_save();
 }
 
 static void popup_changed(GtkSwitch *toggle, GParamSpec *spec, gpointer data)
 {
     show_popup = gtk_switch_get_active(toggle);
     if (!show_popup) preview_text_close();
-    save_settings();
+    settings_save();
 }
 
 static GtkWidget *caption(const char *text, const char *name)
@@ -211,6 +221,10 @@ GtkWidget *settings_open(GtkWindow *parent)
     gtk_switch_set_active(GTK_SWITCH(toggle), show_popup);
     g_signal_connect(toggle, "notify::active", G_CALLBACK(popup_changed), NULL);
     gtk_box_pack_end(GTK_BOX(row), toggle, FALSE, FALSE, 0);
+    GtkWidget *keys = gtk_button_new_with_label("Горячие клавиши  →");
+    gtk_widget_set_margin_top(keys, 6);
+    g_signal_connect(keys, "clicked", G_CALLBACK(shortcuts_dialog), dialog);
+    gtk_container_add(GTK_CONTAINER(box), keys);
     gtk_widget_show_all(dialog);
     gtk_window_present(GTK_WINDOW(dialog));
     return dialog;

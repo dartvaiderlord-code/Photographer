@@ -2,7 +2,7 @@
 
 #include <gtk/gtk.h>
 
-#define VERSION "1.2.0"
+#define VERSION "1.3.0"
 
 typedef enum { LAST_MODE = -1, RECTANGLE, FREEHAND, WINDOW, FULLSCREEN, OPTIONS, CANCEL } Mode;
 typedef struct { double x, y; } Point;
@@ -14,20 +14,19 @@ typedef struct {
 typedef enum { PEN, MARKER, ARROW, CIRCLE, OCR, UNDO, REDO, COPY, SAVE, SETTINGS, NEW } Icon;
 
 void settings_init(void);
+void settings_save(void);
 GtkWidget *settings_open(GtkWindow *parent);
 gboolean settings_show_ocr_popup(void);
 void show_settings(void);
 void theme_source(GtkWidget *widget, cairo_t *cr, const char *name);
 
 void request_capture(Mode mode);
-void quick_capture(void);
+void quick_capture(Mode mode);
 void capture_start(Mode mode);
 void capture_finish(GdkPixbuf *result);
 gboolean capture_active(void);
 void capture_cancel(void);
 
-gboolean hotkey_register(void);
-void hotkey_unregister(void);
 GArray *window_targets(void);
 void window_activate(const Target *target);
 GdkPixbuf *window_snapshot(const Target *target);

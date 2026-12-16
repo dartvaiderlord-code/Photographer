@@ -403,5 +403,152 @@ cmp blank.png still_blank.png
 "$app" --quit
 wait "$pid"
 
+# Change hotkeys through the same key recorder used on the desktop.
+open_keys() {
+    settings
+    xdotool mousemove --window "$pref" 207 190 click 1
+    wait_for xdotool search --onlyvisible --name '^Горячие клавиши$'
+    keys=$(xdotool search --onlyvisible --name '^Горячие клавиши$' | head -1)
+    sleep .2
+}
+bind_key() {
+    xdotool mousemove --window "$keys" 406 "$1" click 1 key "$2"
+    sleep .12
+}
+close_keys() {
+    xdotool key Escape
+    sleep .15
+    xdotool key Escape
+    sleep .2
+}
+"$app" --settings >>app.log 2>&1 &
+pid=$!
+open_keys
+bind_key 114 ctrl+alt+p
+wait_for grep -q '^capture=' "$settings_file"
+cp "$settings_file" pending.ini
+# A combination taken by Marco, a duplicate, a printable key and Esc leave
+# the configuration intact and the previous registration in place.
+bind_key 114 alt+Tab
+bind_key 382 alt+Tab
+bind_key 152 ctrl+alt+p
+bind_key 152 ctrl+c
+bind_key 152 g
+bind_key 114 Escape
+cmp pending.ini "$settings_file"
+bind_key 152 Super_L+Shift_L+s
+bind_key 191 F8
+bind_key 229 ctrl+shift+F8
+bind_key 267 ctrl+shift+F10
+bind_key 344 ctrl+shift+n
+bind_key 382 ctrl+shift+c
+bind_key 456 F7
+for action in rectangle freehand window fullscreen new copy ocr; do
+    grep -q "^$action=" "$settings_file"
+done
+xdotool mousemove --window "$keys" 135 360 click --repeat 12 --delay 35 5
+sleep .25
+bind_key 120 k
+bind_key 313 F6
+grep -q '^circle=' "$settings_file"
+grep -q '^pick-freehand=' "$settings_file"
+close_keys
+xdotool key ctrl+alt+p
+overlay
+xdotool key F6
+wait_for grep -qx freehand "$mode_file"
+xdotool key 1
+wait_for grep -qx rectangle "$mode_file"
+xdotool key Escape
+sleep .15
+xdotool key F8
+overlay
+[[ $(cat "$mode_file") == freehand ]]
+xdotool key Escape
+sleep .12
+xdotool key ctrl+shift+F8
+overlay
+[[ $(cat "$mode_file") == window ]]
+xdotool key Escape
+sleep .12
+xdotool key ctrl+shift+F10
+wait_for xdotool search --onlyvisible --name '^Photographer Preview$'
+read_png shortcut_screen 1024 700
+xdotool key Super_L+Shift_L+s
+overlay
+[[ $(cat "$mode_file") == rectangle ]]
+xdotool key Escape
+echo "Live global shortcuts, duplicate and X11 grab conflict OK"
+
+# New editor bindings must replace the old ones, including in OCR.
+"$document" >>document.log 2>&1 &
+target=$!
+wait_for xdotool search --onlyvisible --name '^Test Document$'
+sleep .35
+"$app" --rectangle
+overlay
+xdotool mousemove 140 180 mousedown 1 mousemove 780 440 mouseup 1
+kill "$target"
+wait "$target" 2>/dev/null || true
+editor
+xdotool key F7
+sleep .7
+xdotool key ctrl+a ctrl+c
+read_png old_copy 640 260
+copy_custom() {
+    xdotool key ctrl+a ctrl+shift+c
+    text | grep -q 'Forest Lake'
+}
+wait_for copy_custom
+wait_for ocr_popup
+xdotool key ctrl+shift+n
+overlay
+xdotool key Escape
+editor
+"$app" --quit
+wait "$pid"
+echo "Remapped editor, OCR and clipboard shortcuts OK"
+
+# Launch with just the Russian layout. P is keycode 33 and comma is 59.
+setxkbmap ru
+"$app" --background >>app.log 2>&1 &
+pid=$!
+sleep .55
+xdotool key Caps_Lock Num_Lock
+xdotool keydown Control_L keydown Alt_L key 33 keyup Alt_L keyup Control_L
+overlay
+xdotool keydown Control_L key 59 keyup Control_L
+settings
+xdotool key Caps_Lock Num_Lock
+setxkbmap us
+open_keys
+bind_key 191 BackSpace
+if grep -q '^freehand=' "$settings_file"; then exit 1; fi
+close_keys
+overlay
+xdotool key Escape
+sleep .2
+xdotool key F8
+sleep .25
+if xdotool search --onlyvisible --name '^Photographer Capture$'; then exit 1; fi
+# The default global combination currently belongs to rectangle selection.
+"$app" --settings
+open_keys
+xdotool mousemove --window "$keys" 302 508 click 1
+sleep .2
+if grep -q '^\[Shortcuts\]' "$settings_file"; then exit 1; fi
+grep -qx 'theme=system' "$settings_file"
+grep -qx 'show-popup=true' "$settings_file"
+close_keys
+xdotool key ctrl+alt+p
+sleep .25
+if xdotool search --onlyvisible --name '^Photographer Capture$'; then exit 1; fi
+xdotool key Super_L+Shift_L+s
+overlay
+xdotool key Escape
+"$app" --quit
+wait "$pid"
+echo "Shortcut persistence with Cyrillic, clearing and defaults OK"
+
 if grep -E 'CRITICAL|WARNING|ERROR' app.log; then exit 1; fi
 echo "OK"

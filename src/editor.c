@@ -1,4 +1,5 @@
 #include "photo.h"
+#include "shortcuts.h"
 #include "text-layer.h"
 #include <math.h>
 
@@ -291,6 +292,12 @@ static void action(Editor *e, Icon icon)
     }
 }
 
+static const Shortcut bindings[NEW+1] = {
+    [PEN] = SC_PEN, [MARKER] = SC_MARKER, [ARROW] = SC_ARROW, [CIRCLE] = SC_CIRCLE,
+    [OCR] = SC_OCR, [UNDO] = SC_UNDO, [REDO] = SC_REDO, [COPY] = SC_COPY,
+    [SAVE] = SC_SAVE, [SETTINGS] = SC_SETTINGS, [NEW] = SC_NEW
+};
+
 static gboolean shortcut(GtkWidget *widget, GdkEventKey *event, Editor *e)
 {
     if (event->keyval == GDK_KEY_Escape) {
@@ -298,27 +305,37 @@ static gboolean shortcut(GtkWidget *widget, GdkEventKey *event, Editor *e)
         else gtk_widget_destroy(widget);
         return TRUE;
     }
-    if (e->reading && text_layer_key(e->text, event)) return TRUE;
-    if (!(event->state & GDK_CONTROL_MASK)) return FALSE;
-    switch (gdk_keyval_to_lower(event->keyval)) {
-    case GDK_KEY_comma: case GDK_KEY_Cyrillic_be: action(e, SETTINGS); break;
-    case GDK_KEY_t: case GDK_KEY_Cyrillic_ie: action(e, OCR); break;
-    case GDK_KEY_a: case GDK_KEY_Cyrillic_ef:
-        if (!e->reading) return FALSE;
-        text_layer_select_all(e->text);
-        break;
-    case GDK_KEY_c: case GDK_KEY_Cyrillic_es: action(e, COPY); break;
-    case GDK_KEY_s: case GDK_KEY_Cyrillic_yeru: action(e, SAVE); break;
-    case GDK_KEY_n: case GDK_KEY_Cyrillic_te: action(e, NEW); break;
-    case GDK_KEY_z: case GDK_KEY_Cyrillic_ya:
-        action(e, event->state & GDK_SHIFT_MASK ? REDO : UNDO); break;
-    case GDK_KEY_y: case GDK_KEY_Cyrillic_en: action(e, REDO); break;
-    case GDK_KEY_q: case GDK_KEY_Cyrillic_shorti:
-        g_application_quit(g_application_get_default()); break;
-    default: return FALSE;
+    Shortcut key = shortcut_match(event, FALSE);
+    if (key == SC_REDO_ALT) key = SC_REDO;
+    if (key == SC_QUIT) {
+        g_application_quit(g_application_get_default());
+        return TRUE;
     }
+    if (key == SC_SELECT_ALL && e->reading) {
+        text_layer_select_all(e->text);
+        return TRUE;
+    }
+    for (Icon icon = PEN; icon <= NEW; icon++) {
+        if (key == bindings[icon]) {
+            action(e, icon);
+            return TRUE;
+        }
+    }
+    return e->reading && text_layer_key(e->text, event);
+}
+
+static gboolean tooltip(GtkWidget *widget, int x, int y, gboolean keyboard, GtkTooltip *tip, Editor *e)
+{
+    Icon icon = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "icon"));
+    const char *desc = atk_object_get_name(gtk_widget_get_accessible(widget));
+    if (icon == COPY && e->reading) desc = "Копировать выделенный текст или весь текст";
+    g_autofree char *key = shortcut_label(bindings[icon]);
+    if (icon == REDO && !key) key = shortcut_label(SC_REDO_ALT);
+    g_autofree char *text = key ? g_strdup_printf("%s (%s)", desc, key) : g_strdup(desc);
+    gtk_tooltip_set_text(tip, text);
     return TRUE;
 }
+
 static void clicked(GtkButton *button, Editor *e)
 {
     Icon icon = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "icon"));
@@ -352,7 +369,8 @@ static void button(Editor *e, GtkWidget *bar, Icon icon, const char *name, const
     pack(box, canvas);
     if (name) pack(box, gtk_label_new(name));
     gtk_container_add(GTK_CONTAINER(b), box);
-    gtk_widget_set_tooltip_text(b, tip);
+    gtk_widget_set_has_tooltip(b, TRUE);
+    g_signal_connect(b, "query-tooltip", G_CALLBACK(tooltip), e);
     atk_object_set_name(gtk_widget_get_accessible(b), tip);
     g_object_set_data(G_OBJECT(b), "icon", GINT_TO_POINTER(icon));
     g_signal_connect(b, "clicked", G_CALLBACK(clicked), e);
@@ -363,7 +381,7 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
 {
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     gtk_container_set_border_width(GTK_CONTAINER(bar), 10);
-    button(e, bar, NEW, compact ? NULL : "Новый", "Новый снимок (Ctrl+N)");
+    button(e, bar, NEW, compact ? NULL : "Новый", "Новый снимок");
     pack(bar, gtk_separator_new(GTK_ORIENTATION_VERTICAL));
     button(e, bar, PEN, NULL, "Перо");
     button(e, bar, MARKER, NULL, "Маркер");
@@ -376,16 +394,16 @@ static void toolbar(Editor *e, GtkWidget *box, gboolean compact)
     g_signal_connect(e->color, "color-set", G_CALLBACK(color_changed), e);
     pack(bar, e->color);
     pack(bar, gtk_separator_new(GTK_ORIENTATION_VERTICAL));
-    button(e, bar, UNDO, NULL, "Отменить (Ctrl+Z)");
-    button(e, bar, REDO, NULL, "Повторить (Ctrl+Y)");
+    button(e, bar, UNDO, NULL, "Отменить");
+    button(e, bar, REDO, NULL, "Повторить");
     pack(bar, gtk_separator_new(GTK_ORIENTATION_VERTICAL));
-    button(e, bar, OCR, "OCR", "Распознать текст (Ctrl+T)");
+    button(e, bar, OCR, "OCR", "Распознать текст");
     gtk_widget_set_sensitive(e->buttons[UNDO], FALSE);
     gtk_widget_set_sensitive(e->buttons[REDO], FALSE);
     gtk_box_pack_start(GTK_BOX(bar), gtk_label_new(NULL), TRUE, TRUE, 0);
-    button(e, bar, SETTINGS, NULL, "Настройки (Ctrl+,)");
-    button(e, bar, COPY, compact ? NULL : "Копировать", "Копировать (Ctrl+C)");
-    button(e, bar, SAVE, compact ? NULL : "Сохранить", "Сохранить PNG (Ctrl+S)");
+    button(e, bar, SETTINGS, NULL, "Настройки");
+    button(e, bar, COPY, compact ? NULL : "Копировать", "Копировать");
+    button(e, bar, SAVE, compact ? NULL : "Сохранить", "Сохранить PNG");
     gtk_widget_set_name(e->buttons[COPY], "copy");
     gtk_widget_set_name(e->buttons[SAVE], "save");
     pack(box, bar);

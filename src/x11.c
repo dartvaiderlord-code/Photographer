@@ -1,85 +1,8 @@
 #include "photo.h"
 #include <gdk/gdkx.h>
-#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
-#include <X11/keysym.h>
 #include <X11/extensions/Xcomposite.h>
 #include <cairo-xlib.h>
-
-static KeyCode shortcut;
-static unsigned modifiers[8];
-static int n_modifiers;
-
-static GdkFilterReturn key_event(GdkXEvent *raw, GdkEvent *event, gpointer data)
-{
-    XEvent *x = raw;
-    if (x->type == KeyPress && x->xkey.keycode == shortcut &&
-        x->xkey.window == DefaultRootWindow(x->xkey.display)) {
-        // Release the core XGrabKey grab before GDK requests its XI2 seat grab.
-        XUngrabKeyboard(x->xkey.display, CurrentTime);
-        quick_capture();
-        return GDK_FILTER_REMOVE;
-    }
-    return GDK_FILTER_CONTINUE;
-}
-
-// Bind a keycode, not the translated text ("ы" on the Russian layout).
-static KeyCode s_key(Display *dpy)
-{
-    KeyCode key = XKeysymToKeycode(dpy, XK_s);
-    if (key) return key;
-    XkbDescPtr kb = XkbGetKeyboard(dpy, XkbAllComponentsMask, XkbUseCoreKbd);
-    if (kb && kb->names && kb->names->keys) {
-        for (int i = kb->min_key_code; i <= kb->max_key_code; i++) {
-            if (!memcmp(kb->names->keys[i].name, "AC02", 4)) {
-                key = i;
-                break;
-            }
-        }
-    }
-    if (kb) XkbFreeKeyboard(kb, XkbAllComponentsMask, True);
-    return key;
-}
-
-void hotkey_unregister(void)
-{
-    if (!shortcut) return;
-    Display *dpy = GDK_DISPLAY_XDISPLAY(gdk_display_get_default());
-    gdk_window_remove_filter(NULL, key_event, NULL);
-    for (int i = 0; i < n_modifiers; i++)
-        XUngrabKey(dpy, shortcut, modifiers[i], DefaultRootWindow(dpy));
-    shortcut = 0;
-    n_modifiers = 0;
-}
-
-gboolean hotkey_register(void)
-{
-    GdkDisplay *display = gdk_display_get_default();
-    Display *dpy = GDK_DISPLAY_XDISPLAY(display);
-    shortcut = s_key(dpy);
-    if (!shortcut) return FALSE;
-
-    unsigned locks[] = {LockMask, XkbKeysymToModifiers(dpy, XK_Num_Lock),
-                        XkbKeysymToModifiers(dpy, XK_Scroll_Lock)};
-    modifiers[0] = ShiftMask | Mod4Mask;
-    n_modifiers = 1;
-    for (guint i = 0; i < G_N_ELEMENTS(locks); ++i) {
-        if (!locks[i] || (modifiers[n_modifiers-1] & locks[i])) continue;
-        for (int j = 0; j < n_modifiers; j++)
-            modifiers[n_modifiers + j] = modifiers[j] | locks[i];
-        n_modifiers *= 2;
-    }
-    gdk_window_add_filter(NULL, key_event, NULL);
-    gdk_x11_display_error_trap_push(display);
-    for (int i = 0; i < n_modifiers; i++)
-        XGrabKey(dpy, shortcut, modifiers[i], DefaultRootWindow(dpy),
-                 False, GrabModeAsync, GrabModeAsync);
-    if (gdk_x11_display_error_trap_pop(display)) {
-        hotkey_unregister();
-        return FALSE;
-    }
-    return TRUE;
-}
 
 static Window top_frame(Display *dpy, Window window)
 {

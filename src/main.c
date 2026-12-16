@@ -1,11 +1,12 @@
 #include "photo.h"
+#include "shortcuts.h"
 #include <gdk/gdkx.h>
 #include <string.h>
 #include <locale.h>
 
 static GtkApplication *app;
 static GtkWidget *editor;
-static gboolean pending, shortcut_ok, quick;
+static gboolean pending, quick;
 static guint capture_timer;
 
 static const char help[] =
@@ -16,8 +17,8 @@ static const char help[] =
     "  --freehand     Обвести произвольную область\n"
     "  --window       Выбрать окно\n"
     "  --fullscreen   Снять экран целиком\n"
-    "  --background   Ждать Shift + Super + S\n"
-    "  --settings     Настройки оформления и OCR\n"
+    "  --background   Ждать нажатия горячих клавиш\n"
+    "  --settings     Оформление, OCR и горячие клавиши\n"
     "  --quit         Завершить программу\n"
     "  --version      Показать версию\n";
 
@@ -83,9 +84,9 @@ void request_capture(Mode mode)
     begin_capture(mode, FALSE);
 }
 
-void quick_capture(void)
+void quick_capture(Mode mode)
 {
-    begin_capture(LAST_MODE, TRUE);
+    begin_capture(mode, TRUE);
 }
 
 static void resume_capture(GtkWidget *dialog, gpointer data)
@@ -113,7 +114,6 @@ static void startup(GApplication *application, gpointer data)
     gtk_window_set_default_icon_name("photographer");
     settings_init();
     g_application_hold(application);
-    shortcut_ok = hotkey_register();
 }
 
 static int command(GApplication *application, GApplicationCommandLine *line, gpointer data)
@@ -125,22 +125,16 @@ static int command(GApplication *application, GApplicationCommandLine *line, gpo
         g_application_quit(application);
         return 0;
     }
+    g_autofree char *warning = shortcuts_retry();
     if (g_str_equal(option, "--settings")) {
         show_settings();
         return 0;
     }
-    if (!shortcut_ok) {
-        shortcut_ok = hotkey_register();
-        if (!shortcut_ok) {
-            const char *warning = "Не удалось назначить Shift + Win + S. Освободите сочетание "
-                                  "в настройках клавиатуры или назначьте его команде photographer.";
-            g_application_command_line_printerr(line, "%s\n", warning);
-            if (!g_str_equal(option, "--background")) editor_notice(NULL, warning);
-            else {
-                if (!editor && !pending) g_application_quit(application);
-                return 1;
-            }
-        }
+    if (warning) {
+        g_autofree char *message = g_strconcat(warning,
+            "\nВыберите другое сочетание в настройках горячих клавиш.", NULL);
+        g_application_command_line_printerr(line, "%s\n", message);
+        if (!g_str_equal(option, "--background")) editor_notice(NULL, message);
     }
     if (!g_str_equal(option, "--background")) {
         Mode mode = LAST_MODE;
@@ -159,7 +153,7 @@ static void shutdown_app(GApplication *application, gpointer data)
     preview_close();
     if (capture_active()) capture_cancel();
     if (editor) gtk_widget_destroy(editor);
-    hotkey_unregister();
+    shortcuts_shutdown();
 }
 
 int main(int argc, char **argv)

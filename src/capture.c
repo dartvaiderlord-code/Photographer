@@ -1,4 +1,5 @@
 #include "photo.h"
+#include "shortcuts.h"
 #include <gdk/gdkx.h>
 #include <math.h>
 
@@ -62,6 +63,11 @@ static void label(cairo_t *cr, const char *text, int x, int y, int size, gboolea
     pango_layout_set_text(layout, text, -1);
     int w, h;
     pango_layout_get_pixel_size(layout, &w, &h);
+    if (w > BAR_WIDTH-92) {
+        pango_layout_set_width(layout, (BAR_WIDTH-92) * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_MIDDLE);
+        pango_layout_get_pixel_size(layout, &w, &h);
+    }
     cairo_move_to(cr, x - w / 2, y - h / 2);
     pango_cairo_show_layout(cr, layout);
     pango_font_description_free(font);
@@ -107,7 +113,10 @@ static void draw_bar(cairo_t *cr)
             label(cr, names[i], (int)(left + width/2 + 13), BAR_HEIGHT/2, 14, TRUE);
     }
     int hint = shot.hover >= 0 ? shot.hover : (int)shot.mode;
-    g_autofree char *message = g_strdup_printf("%s    ·    Пробел — скрыть панель    ·    Esc", hints[hint]);
+    g_autofree char *hide = shortcut_label(SC_HIDE);
+    g_autofree char *message = hide
+        ? g_strdup_printf("%s    ·    %s — скрыть панель    ·    Esc", hints[hint], hide)
+        : g_strdup_printf("%s    ·    Esc", hints[hint]);
     panel(cr, 38, 63, BAR_WIDTH-76, 30, 11);
     theme_source(shot.popup, cr, "ph_subtle");
     label(cr, message, BAR_WIDTH/2, 78, 12, FALSE);
@@ -355,11 +364,11 @@ static gboolean key(GtkWidget *widget, GdkEventKey *event, gpointer data)
     guint k = event->keyval;
     if (k == GDK_KEY_Escape) capture_cancel();
     else if (!shot.dragging) {
-        if ((event->state & GDK_CONTROL_MASK) &&
-            (k == GDK_KEY_comma || gdk_keyval_to_lower(k) == GDK_KEY_Cyrillic_be)) show_settings();
-        else if (k >= GDK_KEY_1 && k <= GDK_KEY_4) choose_mode(k - GDK_KEY_1);
-        else if (k == GDK_KEY_Tab) choose_mode(shot.mode >= WINDOW ? RECTANGLE : shot.mode+1);
-        else if (k == GDK_KEY_space) {
+        Shortcut action = shortcut_match(event, TRUE);
+        if (action == SC_SETTINGS) show_settings();
+        else if (action >= SC_PICK_RECT && action <= SC_PICK_SCREEN) choose_mode(action - SC_PICK_RECT);
+        else if (action == SC_NEXT) choose_mode(shot.mode >= WINDOW ? RECTANGLE : shot.mode+1);
+        else if (action == SC_HIDE) {
             shot.hidden = !shot.hidden;
             update_pointer(shot.pointer.x, shot.pointer.y, TRUE);
         } else if (k == GDK_KEY_Return || k == GDK_KEY_KP_Enter) {

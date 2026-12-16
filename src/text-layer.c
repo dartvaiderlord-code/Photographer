@@ -49,7 +49,7 @@ static void show_result(TextLayer *layer)
 {
     gtk_widget_set_sensitive(layer->copy, has_text(layer));
     gtk_label_set_text(GTK_LABEL(layer->status), has_text(layer)
-        ? "Выделите текст на снимке · Ctrl+C"
+        ? "Выделите текст на снимке"
         : "Текст не найден");
     gtk_widget_queue_draw(layer->canvas);
 }
@@ -74,7 +74,6 @@ static void recognized(GObject *source, GAsyncResult *result, gpointer data)
 void text_layer_show(TextLayer *layer, GdkPixbuf *source)
 {
     layer->active = TRUE;
-    gtk_widget_set_tooltip_text(layer->copy, "Скопировать выделенный текст или весь текст (Ctrl+C)");
     if (layer->result) {
         show_result(layer);
         return;
@@ -94,7 +93,6 @@ void text_layer_hide(TextLayer *layer)
     preview_text_close();
     gtk_widget_set_tooltip_text(layer->status, NULL);
     gtk_widget_set_sensitive(layer->copy, TRUE);
-    gtk_widget_set_tooltip_text(layer->copy, "Копировать снимок (Ctrl+C)");
     gtk_label_set_text(GTK_LABEL(layer->status), "Режим рисования");
 }
 

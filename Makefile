@@ -6,7 +6,7 @@ CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Wformat=2 -Wno-unused-parameter
 LDLIBS += $(shell pkg-config --libs $(PKGS)) -lm
 PREFIX ?= /usr
 SYSCONFDIR ?= /etc
-SOURCES = src/main.c src/x11.c src/capture.c src/image.c src/editor.c src/drawing.c src/preview.c src/ocr.c src/text-layer.c src/settings.c
+SOURCES = src/main.c src/x11.c src/capture.c src/image.c src/editor.c src/drawing.c src/preview.c src/ocr.c src/text-layer.c src/settings.c src/shortcuts.c src/keys-dialog.c
 OBJECTS = $(SOURCES:src/%.c=build/%.o)
 
 .PHONY: all clean check integration install
